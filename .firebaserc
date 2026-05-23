@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "your-firebase-project-id",
+    "production": "reportbuilder-180eb"
+  },
+  "targets": {},
+  "etags": {}
+}
