@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "your-firebase-project-id",
+    "default": "reportbuilder-180eb",
     "production": "reportbuilder-180eb"
   },
   "targets": {},

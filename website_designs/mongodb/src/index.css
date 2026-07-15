@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { @apply border-hairline; }
+  body { @apply bg-canvas text-ink font-body antialiased; }
+
+  h1, h2, h3, h4, h5 { @apply font-display; }
+
+  ::selection { @apply bg-brand-primary/30 text-brand-on-primary; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { @apply bg-transparent; }
+  ::-webkit-scrollbar-thumb { @apply bg-hairline-strong rounded-full; }
+}
+
+@layer components {
+  .card {
+    @apply bg-surface-1 border border-hairline rounded-linear-lg p-6;
+  }
+  .card-elevated {
+    @apply bg-surface-2 border border-hairline-strong rounded-linear-lg p-6;
+  }
+  .card-hover:hover {
+    @apply border-hairline-strong bg-surface-2 transition-colors duration-150;
+  }
+
+  .input {
+    @apply bg-surface-1 border border-hairline-strong rounded-linear-md px-3 py-2 text-ink
+           placeholder:text-ink-tertiary focus:outline-none focus:border-brand-primary-focus
+           focus:ring-1 focus:ring-brand-primary-focus/50 transition-colors duration-150;
+  }
+  .input-label {
+    @apply text-ink-muted text-sm font-medium mb-1.5 block;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-linear-full text-sm font-medium
+           transition-all duration-150 px-3.5 py-2 leading-tight select-none;
+  }
+  .btn-primary {
+    @apply btn bg-brand-primary text-brand-on-primary hover:bg-brand-primary-hover
+           active:bg-brand-primary-focus focus:outline-none focus:ring-2 focus:ring-brand-primary-focus/50;
+  }
+  .btn-secondary {
+    @apply btn bg-transparent text-ink border border-hairline-strong hover:bg-surface-2 hover:border-hairline-strong;
+  }
+  .btn-danger {
+    @apply btn bg-transparent text-red-500 border-red-500/30 hover:bg-red-500/10 hover:border-red-500/60;
+  }
+  .btn-ghost {
+    @apply btn text-ink-muted hover:text-ink hover:bg-surface-2;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .btn-lg {
+    @apply px-5 py-2.5 text-base;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-linear-full px-2 py-0.5 text-xs font-medium;
+  }
+  .badge-surface {
+    @apply badge bg-surface-2 text-ink-muted;
+  }
+  .badge-success {
+    @apply badge bg-brand-success/20 text-brand-primary;
+  }
+  .badge-warning {
+    @apply badge bg-[#fff8e0] text-[#946f3f];
+  }
+  .badge-danger {
+    @apply badge bg-red-500/15 text-red-500;
+  }
+
+  .section-header {
+    @apply font-display font-semibold tracking-tight;
+  }
+  .section-header-lg {
+    @apply section-header text-2xl -tracking-[0.6px];
+  }
+  .section-header-md {
+    @apply section-header text-lg -tracking-[0.4px];
+  }
+}
+
+.react-datepicker-popper .react-datepicker {
+  @apply bg-surface-2 border border-hairline text-ink font-body;
+}
+.react-datepicker__header {
+  @apply bg-surface-1 border-hairline;
+}
+.react-datepicker__current-month,
+.react-datepicker__day-name {
+  @apply text-ink-muted;
+}
+.react-datepicker__day {
+  @apply text-ink hover:bg-surface-4 rounded;
+}
+.react-datepicker__day--selected {
+  @apply bg-brand-primary text-brand-on-primary hover:bg-brand-primary-hover;
+}
+.react-datepicker__day--keyboard-selected {
+  @apply bg-brand-primary-focus text-brand-on-primary;
+}
+.react-datepicker__day--disabled {
+  @apply text-ink-tertiary;
+}
+.react-datepicker__navigation-icon::before {
+  @apply border-hairline-strong;
+}
+.react-datepicker__triangle {
+  @apply hidden;
+}

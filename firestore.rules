@@ -1,17 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /messages/{message} {
+    match /messages/{document} {
       allow read: if true;
       allow write: if false;
     }
-    match /chats/{chat} {
+    match /chats/{document} {
       allow read: if true;
       allow write: if false;
     }
-    match /reports/{report} {
+    match /reports/{document} {
       allow read: if true;
       allow write: if false;
+    }
+    match /projects/{document} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /update_info/{document} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /project_updates/{document} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /projects/{docId}/updates/{updateId} {
+      allow read: if true;
+      allow write: if true;
     }
   }
 }
