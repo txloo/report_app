@@ -1,10 +1,9 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
-import { doc, getDoc, getDocs, setDoc, Timestamp, query, collectionGroup } from "firebase/firestore";
+import { doc, getDoc, updateDoc, collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import DateRangePicker from "../components/DateRangePicker";
 import MediaLightbox from "../components/MediaLightbox";
-import { useUpdateInfo } from "../context/UpdateInfoContext";
 
 function formatDate(d) {
   return d?.seconds ? new Date(d.seconds * 1000).toLocaleString() : "";
@@ -18,10 +17,9 @@ function typeIcon(type) {
 
 export default function ProjectLinkTelegram() {
   const { id } = useParams();
-  const { updates: allUpdates, loading: contextLoading } = useUpdateInfo();
+  const [allUpdates, setAllUpdates] = useState([]);
+  const [contextLoading, setContextLoading] = useState(true);
   const [project, setProject] = useState(null);
-  const [linkedIds, setLinkedIds] = useState(new Set());
-  const [loadingLinked, setLoadingLinked] = useState(true);
   const [error, setError] = useState(null);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [keywords, setKeywords] = useState([]);
@@ -33,30 +31,29 @@ export default function ProjectLinkTelegram() {
   const [lightboxItem, setLightboxItem] = useState(null);
   const [linking, setLinking] = useState(false);
 
-  const loading = contextLoading || loadingLinked;
+  const loading = contextLoading;
 
-  const loadLinkedIds = useCallback(async () => {
-    try {
-      setLoadingLinked(true);
-      const linkedSnap = await getDocs(query(collectionGroup(db, "updates")));
-      setLinkedIds(new Set(linkedSnap.docs.map(d => d.id)));
-    } catch (err) {
-      console.error(err);
-      setError(err.message);
-    } finally {
-      setLoadingLinked(false);
-    }
+  useEffect(() => {
+    const q = query(collection(db, "update_info"), where("projectId", "==", null));
+    const unsub = onSnapshot(q, (snap) => {
+      setAllUpdates(
+        snap.docs
+          .map((d) => ({ uuid: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
+      );
+      setContextLoading(false);
+    });
+    return unsub;
   }, []);
 
   useEffect(() => {
     getDoc(doc(db, "projects", id)).then((snap) => {
-      if (!snap.exists()) { setError("Project not found"); setLoadingLinked(false); return; }
+      if (!snap.exists()) { setError("Project not found"); return; }
       const data = snap.data();
       setProject({ id: snap.id, ...data });
       setKeywords(data.keywords || []);
-      loadLinkedIds();
-    }).catch((err) => { setError(err.message); setLoadingLinked(false); });
-  }, [id, loadLinkedIds]);
+    }).catch((err) => { setError(err.message); });
+  }, [id]);
 
   const handleDateChange = (start, end) => {
     setStartDate(start);
@@ -80,7 +77,6 @@ export default function ProjectLinkTelegram() {
   const removeKeyword = (kw) => setKeywords(keywords.filter((k) => k !== kw));
 
   const filtered = allUpdates.filter((u) => {
-    if (linkedIds.has(u.uuid)) return false;
     const createdAt = u.createdAt?.seconds ? new Date(u.createdAt.seconds * 1000) : null;
     if (!createdAt) return false;
     const endOfDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59);
@@ -117,19 +113,7 @@ export default function ProjectLinkTelegram() {
     if (!ids.length) return;
     setLinking(true);
     try {
-      const batch = ids.map((uuid) => {
-        const update = allUpdates.find(u => u.uuid === uuid);
-        return setDoc(doc(db, "projects", id, "updates", uuid), {
-          type: update?.type || null,
-          storageUrl: update?.url || null,
-          text: update?.text || null,
-          createdAt: update?.createdAt || null,
-          fileName: update?.fileName || null,
-          linkedAt: Timestamp.now(),
-        });
-      });
-      await Promise.all(batch);
-      setLinkedIds((prev) => new Set([...prev, ...ids]));
+      await Promise.all(ids.map((uuid) => updateDoc(doc(db, "update_info", uuid), { projectId: id })));
       setSelectedIds(new Set());
     } catch (err) {
       console.error(err);
@@ -184,7 +168,7 @@ export default function ProjectLinkTelegram() {
       </div>
 
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <span className="text-sm text-gray-500">{filtered.length} / {allUpdates.length - linkedIds.size}</span>
+        <span className="text-sm text-gray-500">{filtered.length} / {allUpdates.length}</span>
         {keywords.length > 0 && (
           <>
             <span className="text-gray-300">|</span>

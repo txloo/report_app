@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { doc, getDoc, addDoc, deleteDoc, updateDoc, collection, getDocs, query, setDoc, Timestamp } from "firebase/firestore";
+import { doc, getDoc, addDoc, deleteDoc, updateDoc, collection, getDocs, query, where, Timestamp } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { db, storage } from "../firebase";
 import StatusBadge from "../components/StatusBadge";
@@ -66,9 +66,12 @@ export default function ProjectDetail() {
   const loadUpdates = useCallback(async () => {
     setLoadingUpdates(true);
     try {
-      const snap = await getDocs(collection(db, "projects", id, "updates"));
+      const snap = await getDocs(query(
+        collection(db, "update_info"),
+        where("projectId", "==", id)
+      ));
       const items = snap.docs
-        .map((d) => ({ uuid: d.id, ...d.data() }))
+        .map((d) => ({ uuid: d.id, ...d.data(), storageUrl: d.data().url }))
         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       setUpdates(items);
     } catch (err) {
@@ -107,24 +110,20 @@ export default function ProjectDetail() {
   const handleDelete = async () => {
     setDeletingProject(true);
     try {
-      const linkedSnap = await getDocs(collection(db, "projects", id, "updates"));
-      for (const docSnap of linkedSnap.docs) {
-        const updateSnap = await getDoc(doc(db, "update_info", docSnap.id));
-        if (updateSnap.exists()) {
-          const update = { uuid: updateSnap.id, ...updateSnap.data() };
-          const paths = [update.storagePath, update.thumbnailStoragePath].filter(Boolean);
-          await Promise.allSettled(
-            paths.map((path) =>
-              deleteObject(ref(storage, path)).catch((err) => {
-                if (err?.code !== "storage/object-not-found") {
-                  throw err;
-                }
-              })
-            )
-          );
-          await deleteDoc(doc(db, "update_info", update.uuid));
-        }
-        await deleteDoc(doc(db, "projects", id, "updates", docSnap.id));
+      const linkedSnap = await getDocs(query(collection(db, "update_info"), where("projectId", "==", id)));
+      for (const updateSnap of linkedSnap.docs) {
+        const update = { uuid: updateSnap.id, ...updateSnap.data() };
+        const paths = [update.storagePath, update.thumbnailStoragePath].filter(Boolean);
+        await Promise.allSettled(
+          paths.map((path) =>
+            deleteObject(ref(storage, path)).catch((err) => {
+              if (err?.code !== "storage/object-not-found") {
+                throw err;
+              }
+            })
+          )
+        );
+        await deleteDoc(doc(db, "update_info", update.uuid));
       }
       await deleteDoc(doc(db, "projects", id));
       navigate("/projects");
@@ -143,7 +142,7 @@ export default function ProjectDetail() {
       const storageRef = ref(storage, `updates/${Date.now()}_${file.name}`);
       await uploadBytes(storageRef, file);
       const url = await getDownloadURL(storageRef);
-      const updateRef = await addDoc(collection(db, "update_info"), {
+      await addDoc(collection(db, "update_info"), {
         type: file.type.startsWith("video/") ? "video" : "image",
         chatId: null,
         createdAt: Timestamp.now(),
@@ -153,14 +152,7 @@ export default function ProjectDetail() {
         fileName: file.name,
         mimeType: file.type,
         fileSize: file.size,
-      });
-      await setDoc(doc(db, "projects", id, "updates", updateRef.id), {
-        type: file.type.startsWith("video/") ? "video" : "image",
-        storageUrl: url,
-        text: null,
-        createdAt: Timestamp.now(),
-        fileName: file.name,
-        linkedAt: Timestamp.now(),
+        projectId: id,
       });
       loadUpdates();
     } catch (err) {
@@ -177,6 +169,8 @@ export default function ProjectDetail() {
     const endOfDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59);
     return createdAt >= startDate && createdAt <= endOfDay;
   });
+
+  const customUpdates = updates.filter((u) => u.type !== "file");
 
   const toggleSelect = (uuid) => {
     setSelectedIds((prev) => {
@@ -201,7 +195,7 @@ export default function ProjectDetail() {
     setUnlinking(true);
     setUnlinkResult(null);
     try {
-      await Promise.all(ids.map((uuid) => deleteDoc(doc(db, "projects", id, "updates", uuid))));
+      await Promise.all(ids.map((uuid) => updateDoc(doc(db, "update_info", uuid), { projectId: null })));
       setUpdates((prev) => prev.filter((u) => !selectedIds.has(u.uuid)));
       setLightboxItem((current) => (current && selectedIds.has(current.uuid) ? null : current));
       setSelectedIds(new Set());
@@ -290,6 +284,20 @@ export default function ProjectDetail() {
       return next;
     });
   };
+
+  const handleSelectAllCustom = () => {
+    setCustomSelectedIds(new Set(
+      customUpdates
+        .filter((u) => {
+          if (customMediaType === "images" && u.type !== "image" && u.type !== "video") return false;
+          if (customMediaType === "text" && u.type !== "text") return false;
+          return true;
+        })
+        .map((u) => u.uuid)
+    ));
+  };
+
+  const handleClearCustom = () => setCustomSelectedIds(new Set());
 
   const handleSaveCustomSelection = async () => {
     setSavingCustom(true);
@@ -501,6 +509,9 @@ export default function ProjectDetail() {
                           ) : <div className="flex items-center justify-center h-full text-gray-400 text-xs">Processing</div>}
                         </div>
                       )}
+                      {update.type !== "text" && update.text && (
+                        <p className="text-sm text-gray-900 mt-1 truncate" title={update.text}>{update.text.replace(/\n/g, " | ")}</p>
+                      )}
                       {update.fileName && <p className="text-xs text-gray-400 mt-1 truncate pr-10">{update.fileName}</p>}
                       {update.location && <p className="text-xs text-teal-600 mt-1 truncate pr-10" title={update.location}>&#x1f4cd; {update.location}</p>}
                       <p className="text-xs text-gray-400 mt-auto pt-1">{update.createdAt?.seconds ? new Date(update.createdAt.seconds * 1000).toLocaleString() : ""}</p>
@@ -539,17 +550,25 @@ export default function ProjectDetail() {
 
           <div className="flex items-center justify-between mb-3">
             <p className="text-sm text-gray-600">
-              {customSelectedIds.size} of {updates.length} updates selected
+              {customSelectedIds.size} of {customUpdates.length} updates selected
               {project.customTimelineUpdates && customSelectedIds.size === new Set(project.customTimelineUpdates).size && (
                 <span className="ml-2 text-xs text-green-600">(saved)</span>
               )}
             </p>
-            <button onClick={handleSaveCustomSelection} disabled={savingCustom} className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 cursor-pointer">
-              {savingCustom ? "Saving..." : "Save Selection"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={handleSelectAllCustom} disabled={!updates.length} className="text-xs text-blue-600 hover:underline cursor-pointer bg-transparent border-none disabled:opacity-50 disabled:cursor-not-allowed">
+                Select All
+              </button>
+              <button onClick={handleClearCustom} disabled={!customSelectedIds.size} className="text-xs text-blue-600 hover:underline cursor-pointer bg-transparent border-none disabled:opacity-50 disabled:cursor-not-allowed">
+                Clear
+              </button>
+              <button onClick={handleSaveCustomSelection} disabled={savingCustom} className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 cursor-pointer">
+                {savingCustom ? "Saving..." : "Save Selection"}
+              </button>
+            </div>
           </div>
 
-          {updates.length > 0 && (
+          {customUpdates.length > 0 && (
             <>
               <div className="flex items-center gap-1 mb-2">
                 {[
@@ -592,11 +611,11 @@ export default function ProjectDetail() {
             </>
           )}
 
-          {updates.length === 0 ? (
+          {customUpdates.length === 0 ? (
             <p className="text-gray-400 text-sm text-center py-8">No linked updates to select from.</p>
           ) : (
             <div className="space-y-2">
-              {updates
+              {customUpdates
                 .filter((u) => {
                   if (customMediaType === "images" && u.type !== "image" && u.type !== "video") return false;
                   if (customMediaType === "text" && u.type !== "text") return false;

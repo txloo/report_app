@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 const navItems = [
   {
@@ -60,6 +61,12 @@ const navItems = [
 ];
 
 export default function Sidebar({ onNavigate }) {
+  const { user, logout } = useAuth();
+
+  async function handleLogout() {
+    await logout();
+  }
+
   return (
     <div className="h-full bg-slate-900 text-white flex flex-col sidebar-scroll overflow-y-auto">
       <div className="px-5 py-6 border-b border-white/10">
@@ -86,8 +93,16 @@ export default function Sidebar({ onNavigate }) {
           </NavLink>
         ))}
       </nav>
-      <div className="px-5 py-4 border-t border-white/10 text-xs text-slate-500">
-        ConstructTrack v1.0
+      <div className="px-5 py-4 border-t border-white/10">
+        <p className="text-xs text-slate-400 truncate mb-2" title={user?.email}>
+          {user?.email}
+        </p>
+        <button
+          onClick={handleLogout}
+          className="w-full text-left text-xs text-slate-500 hover:text-white transition-colors cursor-pointer"
+        >
+          Sign Out
+        </button>
       </div>
     </div>
   );

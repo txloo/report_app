@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "react-router-dom";
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import MediaLightbox from "../components/MediaLightbox";
 import { jsPDF } from "jspdf";
@@ -13,7 +13,7 @@ function formatTime(d) {
   });
 }
 
-function MediaThumb({ update, onClick }) {
+function MediaThumb({ update, onClick, showCaption = true }) {
   return (
     <button onClick={onClick} className="block w-full cursor-pointer bg-transparent border-none p-0 text-left">
       {update.type === "video" ? (
@@ -28,7 +28,7 @@ function MediaThumb({ update, onClick }) {
       ) : (
         <img src={update.storageUrl} alt={update.fileName || ""} className="w-full h-64 rounded object-cover" loading="lazy" />
       )}
-      {update.text && <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap line-clamp-4">{update.text?.replace(/\n/g, " | ")}</p>}
+      {showCaption && update.text && <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap line-clamp-4">{update.text?.replace(/\n/g, " | ")}</p>}
       <p className="text-[10px] text-gray-400 mt-1">{formatTime(update.createdAt)}</p>
     </button>
   );
@@ -66,6 +66,12 @@ export default function ProjectShare() {
   const [lightboxItem, setLightboxItem] = useState(null);
   const [mode, setMode] = useState("full");
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [activeDate, setActiveDate] = useState(null);
+  const barRef = useRef(null);
+  const trackRef = useRef(null);
+  const dateSectionRefs = useRef({});
+  const scrubbingRef = useRef(false);
+  const isJumpingRef = useRef(false);
 
   useEffect(() => {
     async function load() {
@@ -98,31 +104,17 @@ export default function ProjectShare() {
         setMode(detectedMode);
         setProject({ id: projectDoc.id, ...projectDoc.data() });
 
-        const updatesSnap = await getDocs(collection(db, "projects", projectDoc.id, "updates"));
+        const updatesSnap = await getDocs(query(collection(db, "update_info"), where("projectId", "==", projectDoc.id)));
         let items = updatesSnap.docs
-          .map((d) => ({ uuid: d.id, ...d.data() }))
-          .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+          .map((d) => ({ uuid: d.id, ...d.data(), storageUrl: d.data().url }))
+          .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
 
         if (detectedMode === "custom") {
           const idSet = new Set(customIds);
-          items = items.filter((u) => idSet.has(u.uuid));
+          items = items.filter((u) => idSet.has(u.uuid) && u.type !== "file");
         }
 
-        const enriched = await Promise.all(
-          items.map(async (u) => {
-            if (u.location) return u;
-            try {
-              const infoSnap = await getDoc(doc(db, "update_info", u.uuid));
-              if (infoSnap.exists()) {
-                const loc = infoSnap.data().location;
-                if (loc) return { ...u, location: loc };
-              }
-            } catch {}
-            return u;
-          })
-        );
-
-        setUpdates(enriched);
+        setUpdates(items);
       } catch (err) {
         setError("Failed to load project.");
         console.error(err);
@@ -132,6 +124,29 @@ export default function ProjectShare() {
     }
     load();
   }, [token]);
+
+  useEffect(() => {
+    if (!updates.length) return;
+    const first = updates[0];
+    if (!first.createdAt?.seconds) {
+      setActiveDate("Unknown");
+      return;
+    }
+    setActiveDate(new Date(first.createdAt.seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }));
+  }, [updates]);
+
+  useEffect(() => {
+    const onPageScroll = () => {
+      if (isJumpingRef.current) return;
+      let current = null;
+      for (const [k, el] of Object.entries(dateSectionRefs.current)) {
+        if (el && el.getBoundingClientRect().top <= 88) current = k;
+      }
+      setActiveDate((prev) => (current && current !== prev ? current : prev));
+    };
+    window.addEventListener("scroll", onPageScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onPageScroll);
+  }, [updates]);
 
   const generatePdf = useCallback(async () => {
     if (!project || !updates.length) return;
@@ -180,7 +195,7 @@ export default function ProjectShare() {
         y += 10;
 
         const textItems = items.filter((u) => u.type === "text");
-        const mediaItems = items.filter((u) => u.type !== "text");
+        const mediaItems = items.filter((u) => u.type !== "text" && (u.type !== "video" || u.thumbnailUrl));
 
         for (const u of textItems) {
           if (!u.text) continue;
@@ -214,7 +229,7 @@ export default function ProjectShare() {
             const scaledH = (im.h / im.w) * colW;
             return Math.max(max, Math.min(scaledH, 60));
           }, 0);
-          const captionLines = valid.map((im) => im.update.location || im.update.text || "");
+          const captionLines = valid.map((im) => (mode === "custom" ? "" : im.update.location || im.update.text || ""));
           const captionHeight = captionLines.reduce((sum, t) => {
             if (!t) return sum;
             const lines = doc.splitTextToSize(t, colW);
@@ -234,7 +249,7 @@ export default function ProjectShare() {
 
             doc.addImage(im.dataUrl, "JPEG", x, rowY, colW, scaledH);
 
-            const caption = im.update.location || (im.update.text || "").replace(/\n/g, " | ");
+            const caption = mode === "custom" ? "" : im.update.location || (im.update.text || "").replace(/\n/g, " | ");
             if (caption) {
               doc.setFontSize(8);
               doc.setFont(undefined, "normal");
@@ -258,7 +273,7 @@ export default function ProjectShare() {
     } finally {
       setGeneratingPdf(false);
     }
-  }, [project, updates]);
+  }, [project, updates, mode]);
 
   if (loading) {
     return (
@@ -288,6 +303,67 @@ export default function ProjectShare() {
     return acc;
   }, {});
 
+  const dates = Object.keys(groupedByDate);
+
+  const months = (() => {
+    const out = [];
+    for (let i = 0; i < dates.length; i++) {
+      const ts = groupedByDate[dates[i]][0]?.createdAt?.seconds;
+      if (!ts) continue;
+      const d = new Date(ts * 1000);
+      const key = `${d.getFullYear()}-${d.getMonth()}`;
+      const last = out[out.length - 1];
+      if (last && last.key === key) {
+        last.endIndex = i;
+      } else {
+        const label = d.toLocaleString(undefined, { month: "short" })
+          + (d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : "");
+        out.push({ key, label, startIndex: i, endIndex: i });
+      }
+    }
+    return out;
+  })();
+
+  const tickRatio = (i) => (dates.length > 1 ? i / (dates.length - 1) : 0);
+  const activeIdx = dates.indexOf(activeDate);
+
+  const jumpToDate = (dateKey, behavior) => {
+    const el = dateSectionRefs.current[dateKey];
+    if (!el) return;
+    isJumpingRef.current = true;
+    el.scrollIntoView({ behavior: behavior || "smooth", block: "start" });
+    setActiveDate(dateKey);
+    window.setTimeout(() => { isJumpingRef.current = false; }, 900);
+  };
+
+  const scrubTo = (e) => {
+    const el = trackRef.current || barRef.current;
+    if (!el || dates.length < 2) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const dateKey = dates[Math.round(ratio * (dates.length - 1))];
+    if (dateKey && dateKey !== activeDate) jumpToDate(dateKey, "auto");
+  };
+
+  const handleBarPointerDown = (e) => {
+    scrubbingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubTo(e);
+  };
+
+  const handleBarPointerMove = (e) => {
+    if (!scrubbingRef.current) return;
+    scrubTo(e);
+  };
+
+  const handleBarPointerUp = (e) => {
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="bg-white border-b border-gray-200">
@@ -314,11 +390,53 @@ export default function ProjectShare() {
         {updates.length === 0 ? (
           <p className="text-gray-400 text-center py-12">{mode === "custom" ? "No updates selected for this timeline." : "No updates yet."}</p>
         ) : (
-          <div className="relative">
-            <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-200" />
+          <>
+            {dates.length > 1 && (
+              <div className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm mb-4 -mx-4 pt-3 pb-1">
+                <div
+                  ref={barRef}
+                  onPointerDown={handleBarPointerDown}
+                  onPointerMove={handleBarPointerMove}
+                  onPointerUp={handleBarPointerUp}
+                  onPointerCancel={handleBarPointerUp}
+                  className="relative h-10 select-none touch-none cursor-pointer"
+                >
+                  <div className="absolute left-4 right-4 bottom-5">
+                    {months.map((m) => (
+                      <button
+                        key={m.key}
+                        onClick={() => jumpToDate(dates[m.endIndex], "smooth")}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute bottom-0 text-[10px] font-semibold uppercase tracking-wide text-gray-500 hover:text-blue-600 cursor-pointer whitespace-nowrap -translate-x-1/2"
+                        style={{ left: `${tickRatio(m.endIndex) * 100}%` }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div ref={trackRef} className="absolute left-4 right-4 bottom-0 h-1 bg-gray-200 rounded-full">
+                    {dates.map((_, i) => (
+                      <div key={i} className="absolute top-0 bottom-0 w-px bg-gray-300" style={{ left: `${tickRatio(i) * 100}%` }} />
+                    ))}
+                    {activeIdx >= 0 && (
+                      <div className="absolute top-0 bottom-0 left-0 bg-blue-200 rounded-full" style={{ width: `${tickRatio(activeIdx) * 100}%` }} />
+                    )}
+                    {activeIdx >= 0 && (
+                      <div className="absolute top-1/2 w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow -translate-x-1/2 -translate-y-1/2" style={{ left: `${tickRatio(activeIdx) * 100}%` }} />
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="relative">
+              <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-200" />
 
             {Object.entries(groupedByDate).map(([dateKey, items]) => (
-              <div key={dateKey} className="relative mb-8 last:mb-0">
+              <div
+                key={dateKey}
+                ref={(el) => { dateSectionRefs.current[dateKey] = el; }}
+                className="relative mb-8 last:mb-0 scroll-mt-16"
+              >
                 <div className="absolute left-4 -translate-x-1/2 w-3 h-3 bg-blue-600 rounded-full border-2 border-white z-10" style={{ top: "0.35rem" }} />
 
                 <div className="ml-12">
@@ -339,8 +457,8 @@ export default function ProjectShare() {
                           <div key={ri} className="grid grid-cols-2 gap-3 mb-3">
                             {pair.map((update) => (
                               <div key={update.uuid} className="bg-white border border-gray-200 rounded-lg p-3 last:mb-0 hover:shadow-sm transition-shadow">
-                                <MediaThumb update={update} onClick={() => setLightboxItem(update)} />
-                                {update.location && <p className="text-xs text-teal-600 mt-2">&#x1f4cd; {update.location}</p>}
+                                <MediaThumb update={update} onClick={() => setLightboxItem(update)} showCaption={mode !== "custom"} />
+                                {mode !== "custom" && update.location && <p className="text-xs text-teal-600 mt-2">&#x1f4cd; {update.location}</p>}
                               </div>
                             ))}
                           </div>
@@ -351,7 +469,8 @@ export default function ProjectShare() {
                 </div>
               </div>
             ))}
-          </div>
+            </div>
+          </>
         )}
       </div>
 

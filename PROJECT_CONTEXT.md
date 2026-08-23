@@ -158,18 +158,13 @@ All functions use the **Firebase Functions v2 SDK** (`firebase-functions/v2`) wi
 | `thumbnailStoragePath` | `string\|null` | Video thumbnail storage path |
 | `thumbnailUrl` | `string\|null` | Video thumbnail download URL |
 | `location` | `string\|null` | Extracted location from text/caption |
+| `projectId` | `string\|null` | ID of the project this update is linked to. `null`/absent = unlinked. Single field enforces one project per update. |
 
-### `projects/{docId}/updates/{updateId}` (subcollection)
-| Field | Type | Description |
-|-------|------|-------------|
-| `type` | `string` | `"text"`, `"image"`, `"video"`, or `"file"` |
-| `storageUrl` | `string\|null` | Media URL for display |
-| `text` | `string\|null` | Text content or OCR result |
-| `createdAt` | `Timestamp` | Original message timestamp (for date filtering) |
-| `fileName` | `string\|null` | Original filename |
-| `linkedAt` | `Timestamp` | When the link was created |
+### `projects/{docId}/updates/{updateId}` (subcollection — deprecated, unused)
 
-**Note:** The subcollection doc ID matches `update_info/{uuid}`. The link is the presence of a doc in this subcollection — there is no `projectId` field on `update_info`. To find unlinked updates, query `collectionGroup("updates")` for all linked IDs, then cross-reference with `update_info`.
+**Legacy link table.** Previously the link was the presence of a doc here (doc ID = `update_info` UUID). **This is no longer written or read** — the link now lives as `update_info/{uuid}.projectId`. The subcollection and its Firestore rule have been removed; old data was deleted.
+
+**Note:** An update is linked to exactly one project via `update_info.projectId`. To find updates for a project, query `update_info` with `where("projectId", "==", projectId)`. Unlinked updates are those without a `projectId`. Queries use `where` + client-side sort (no `orderBy`) so **no composite indexes are required**.
 
 ### `projects/{docId}`
 | Field | Type | Description |
@@ -208,7 +203,7 @@ All functions use the **Firebase Functions v2 SDK** (`firebase-functions/v2`) wi
 | `/projects/new` | ProjectNew | Create project form |
 | `/projects/:id` | ProjectDetail | Tabbed detail view: Overview (metadata, progress slider, delete), Linked Updates (share link, date filter, upload, unlink selection), Custom Timeline (manual selection with media/selection filter toggles, save, share link) |
 | `/projects/:id/edit` | ProjectEdit | Edit project form |
-  | `/projects/:id/link-telegram` | ProjectLinkTelegram | Loads unlinked updates (cross-references `collectionGroup("updates")`), then filters by date and keyword matches in text. Linking writes to `projects/{id}/updates/{uuid}` subcollection |
+  | `/projects/:id/link-telegram` | ProjectLinkTelegram | Loads unlinked updates via a scoped live query (`update_info` where `projectId == null`, client-side sorted desc), then filters by date and keyword matches in text. Linking writes `projectId` onto the `update_info` doc. Unlink is `projectId: null`. **No composite index needed — queries avoid `orderBy` and sort client-side.** |
   | `/telegram` | TelegramMedia | Real-time media grid, date filter, column toggle, retry, lightbox |
   | `/ocr-text-extraction` | OcrTextExtraction | Shows images/videos with empty text, then runs batch OCR with frame extraction |
   | `/location-extraction` | LocationExtraction | Batch location extraction from update text/captions |

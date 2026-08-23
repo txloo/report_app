@@ -1,5 +1,7 @@
 import { Routes, Route } from "react-router-dom";
+import { useAuth } from "./context/AuthContext";
 import Layout from "./Layout";
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import ProjectsList from "./pages/ProjectsList";
 import ProjectNew from "./pages/ProjectNew";
@@ -13,6 +15,25 @@ import Settings from "./pages/Settings";
 import ProjectShare from "./pages/ProjectShare";
 
 export default function App() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#f1f5f9] flex items-center justify-center">
+        <div className="text-gray-400 text-sm">Loading…</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/share/:token" element={<ProjectShare />} />
+        <Route path="*" element={<Login />} />
+      </Routes>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/share/:token" element={<ProjectShare />} />

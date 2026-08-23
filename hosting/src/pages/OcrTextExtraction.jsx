@@ -9,7 +9,7 @@ function formatDate(d) {
   return d?.seconds ? new Date(d.seconds * 1000).toLocaleString() : "";
 }
 
-function extractVideoFrame(videoUrl) {
+function extractVideoFrame(videoUrl, stepFraction) {
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
     video.crossOrigin = "anonymous";
@@ -17,7 +17,8 @@ function extractVideoFrame(videoUrl) {
     video.preload = "metadata";
     video.muted = true;
     video.addEventListener("loadedmetadata", () => {
-      video.currentTime = video.duration * 0.25;
+      const seekTime = Math.min(video.duration * (0.1 + stepFraction), Math.max(video.duration - 0.05, 0));
+      video.currentTime = seekTime;
     });
     video.addEventListener("seeked", () => {
       try {
@@ -35,6 +36,16 @@ function extractVideoFrame(videoUrl) {
 }
 
 const mediaTypes = ["image", "video"];
+
+function getOcrAttemptCount(text) {
+  if (typeof text !== "string") return 0;
+  const m = text.match(/^NA:(\d+)$/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+function isNaText(text) {
+  return text == null || text === "" || /^NA(:\d+)?$/.test(text);
+}
 
 export default function OcrTextExtraction() {
   const [items, setItems] = useState([]);
@@ -54,7 +65,7 @@ export default function OcrTextExtraction() {
         .map((d) => ({ uuid: d.id, ...d.data() }))
         .filter((item) => {
           const isTargetMedia = item.type === type || item.mimeType?.startsWith(`${type}/`);
-          const isEmptyText = item.text == null || item.text === "";
+          const isEmptyText = isNaText(item.text);
           return isTargetMedia && isEmptyText;
         })
         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -82,7 +93,7 @@ export default function OcrTextExtraction() {
           setStatusText(`Extracting frames... ${i + 1} / ${items.length}`);
           const item = items[i];
           try {
-            const base64 = await extractVideoFrame(item.url);
+            const base64 = await extractVideoFrame(item.url, getOcrAttemptCount(item.text) * 0.1);
             const thumbRef = ref(storage, `thumbnails/${item.uuid}.jpg`);
             await uploadString(thumbRef, base64, "base64");
             const thumbUrl = await getDownloadURL(thumbRef);

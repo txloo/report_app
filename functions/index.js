@@ -169,7 +169,7 @@ export const ocrBatch = onCall(
         const snap = await db.collection('update_info').doc(uuid).get()
         if (!snap.exists) continue
         const data = snap.data()
-        if (data.text) continue
+        if (data.text && !/^NA(:\d+)?$/.test(data.text)) continue
 
         const sourcePath = data.type === 'video' ? data.thumbnailStoragePath : data.storagePath
         if (!sourcePath) continue
@@ -179,7 +179,11 @@ export const ocrBatch = onCall(
           image: { content: buffer.toString('base64') },
         })
         const rawText = result.fullTextAnnotation?.text ?? ''
-        const text = rawText || 'NA'
+
+        let prevCount = 0
+        const m = typeof data.text === 'string' ? data.text.match(/^NA(?::(\d+))?$/) : null
+        if (m && m[1]) prevCount = parseInt(m[1], 10)
+        const text = rawText || (data.type === 'video' ? `NA:${prevCount + 1}` : 'NA')
 
         await db.collection('update_info').doc(uuid).update({ text })
         processed++
